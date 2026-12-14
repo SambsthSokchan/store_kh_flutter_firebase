@@ -49,6 +49,17 @@ class AuthService {
     );
   }
 
+  /// Registers a new account with Email & Password.
+  Future<UserCredential> signUpWithEmail({
+    required String email,
+    required String password,
+  }) {
+    return _auth.createUserWithEmailAndPassword(
+      email: email.trim(),
+      password: password,
+    );
+  }
+
   /// Sends a 6-digit SMS OTP for +855 Phone login, registration, or reset.
   Future<String> sendPhoneOtp(String phoneNumber) async {
     final completer = Completer<String>();
@@ -140,6 +151,25 @@ class AuthService {
     });
 
     await batch.commit();
+  }
+
+  /// Creates `users/{uid}` for self-registered staff (`sales_staff` or `stock_keeper`).
+  Future<void> createStaffProfile({
+    required String uid,
+    required String name,
+    required String phone,
+    String? email,
+    required UserRole role,
+    required String storeId,
+  }) {
+    return _firestore.collection('users').doc(uid).set({
+      'name': name.trim(),
+      if (phone.trim().isNotEmpty) 'phone': normalizeKhPhone(phone),
+      if (email != null && email.trim().isNotEmpty) 'email': email.trim(),
+      'role': role.value,
+      'storeId': storeId.trim(),
+      'createdAt': FieldValue.serverTimestamp(),
+    });
   }
 
   /// Fetches the user's role (`super_admin`, `owner`, `stock_keeper`, `sales_staff`)

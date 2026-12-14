@@ -36,13 +36,17 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen> {
     final draft = widget.draft;
 
     if (!_authService.isFirebaseReady || draft?.verificationId == null) {
-      context.push(AppRoutes.registerStep3, extra: draft);
+      if (draft == null || draft.isOwner) {
+        context.push(AppRoutes.registerStep3, extra: draft);
+      } else {
+        context.go(_authService.routeForRole(draft.role));
+      }
       return;
     }
 
     setState(() => _isLoading = true);
     try {
-      await _authService.verifyOtp(
+      final cred = await _authService.verifyOtp(
         verificationId: draft!.verificationId!,
         smsCode: code.isEmpty ? '123456' : code,
       );
@@ -53,7 +57,22 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen> {
         );
       }
       if (!mounted) return;
-      context.push(AppRoutes.registerStep3, extra: draft);
+      if (draft.isOwner) {
+        context.push(AppRoutes.registerStep3, extra: draft);
+      } else {
+        if (cred.user != null) {
+          await _authService.createStaffProfile(
+            uid: cred.user!.uid,
+            name: draft.fullName,
+            phone: draft.phone,
+            email: draft.email,
+            role: draft.role,
+            storeId: draft.storeCode ?? 'ST-104',
+          );
+        }
+        if (!mounted) return;
+        context.go(_authService.routeForRole(draft.role));
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

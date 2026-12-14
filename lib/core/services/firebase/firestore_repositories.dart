@@ -5,7 +5,7 @@ import 'firestore_models.dart';
 /// Multi-store Firestore repositories scoped by `storeId`.
 class StoreRepository {
   StoreRepository({FirebaseFirestore? firestore})
-      : _db = firestore ?? FirebaseFirestore.instance;
+    : _db = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseFirestore _db;
 
@@ -13,19 +13,20 @@ class StoreRepository {
       _db.collection('stores').doc(storeId);
 
   Stream<StoreSettings?> watchStore(String storeId) {
-    return _storeDoc(storeId).snapshots().map(
-          (doc) => doc.exists ? StoreSettings.fromDoc(doc) : null,
-        );
+    return _storeDoc(storeId)
+        .snapshots()
+        .map((doc) => doc.exists ? StoreSettings.fromDoc(doc) : null);
   }
 
   Future<void> saveStoreSettings(StoreSettings settings) {
-    return _storeDoc(settings.id).set(settings.toMap(), SetOptions(merge: true));
+    return _storeDoc(settings.id)
+        .set(settings.toMap(), SetOptions(merge: true));
   }
 }
 
 class ProductRepository {
   ProductRepository({FirebaseFirestore? firestore})
-      : _db = firestore ?? FirebaseFirestore.instance;
+    : _db = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseFirestore _db;
 
@@ -33,13 +34,15 @@ class ProductRepository {
       _db.collection('stores').doc(storeId).collection('products');
 
   Stream<List<ProductModel>> watchProducts(String storeId) {
-    return _products(storeId).snapshots().map(
-          (snap) => snap.docs.map(ProductModel.fromDoc).toList(),
-        );
+    return _products(storeId)
+        .snapshots()
+        .map((snap) => snap.docs.map(ProductModel.fromDoc).toList());
   }
 
   Future<void> upsertProduct(String storeId, ProductModel product) {
-    return _products(storeId).doc(product.id).set(product.toMap(), SetOptions(merge: true));
+    return _products(storeId)
+        .doc(product.id)
+        .set(product.toMap(), SetOptions(merge: true));
   }
 
   /// Atomically adjusts stock and appends an immutable `stock_ledger` entry.
@@ -71,7 +74,7 @@ class ProductRepository {
 
 class OrderRepository {
   OrderRepository({FirebaseFirestore? firestore})
-      : _db = firestore ?? FirebaseFirestore.instance;
+    : _db = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseFirestore _db;
 
@@ -89,18 +92,28 @@ class OrderRepository {
     return _orders(storeId).doc(order.id).set(order.toMap());
   }
 
-  Future<void> updatePaymentStatus(String storeId, String orderId, String status) {
+  Future<void> updatePaymentStatus(
+    String storeId,
+    String orderId,
+    String status,
+  ) {
     return _orders(storeId).doc(orderId).update({'status': status});
   }
 
-  Future<void> updatePackingStatus(String storeId, String orderId, String packingStatus) {
-    return _orders(storeId).doc(orderId).update({'packingStatus': packingStatus});
+  Future<void> updatePackingStatus(
+    String storeId,
+    String orderId,
+    String packingStatus,
+  ) {
+    return _orders(storeId)
+        .doc(orderId)
+        .update({'packingStatus': packingStatus});
   }
 }
 
 class CustomerRepository {
   CustomerRepository({FirebaseFirestore? firestore})
-      : _db = firestore ?? FirebaseFirestore.instance;
+    : _db = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseFirestore _db;
 
@@ -118,7 +131,7 @@ class CustomerRepository {
     return _customers(storeId).doc(customerId).set({
       'name': name,
       'phone': phone,
-      if (address != null) 'address': address,
+      'address': ?address,
       'unpaidCodUsd': unpaidCodUsd,
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
@@ -127,7 +140,7 @@ class CustomerRepository {
 
 class OperationsRepository {
   OperationsRepository({FirebaseFirestore? firestore})
-      : _db = firestore ?? FirebaseFirestore.instance;
+    : _db = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseFirestore _db;
 
@@ -155,20 +168,24 @@ class OperationsRepository {
     required double codUsd,
     String? note,
   }) {
-    return _db.collection('stores').doc(storeId).collection('shift_handovers').add({
-      'staffUid': staffUid,
-      'cashUsd': cashUsd,
-      'khqrUsd': khqrUsd,
-      'codUsd': codUsd,
-      if (note != null && note.isNotEmpty) 'note': note,
-      'createdAt': FieldValue.serverTimestamp(),
-    });
+    return _db
+        .collection('stores')
+        .doc(storeId)
+        .collection('shift_handovers')
+        .add({
+          'staffUid': staffUid,
+          'cashUsd': cashUsd,
+          'khqrUsd': khqrUsd,
+          'codUsd': codUsd,
+          if (note != null && note.isNotEmpty) 'note': note,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
   }
 }
 
 class SuperAdminRepository {
   SuperAdminRepository({FirebaseFirestore? firestore})
-      : _db = firestore ?? FirebaseFirestore.instance;
+    : _db = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseFirestore _db;
 
@@ -203,7 +220,7 @@ class SuperAdminRepository {
     final reqRef = _db.collection('upgrade_requests').doc(reqId);
     batch.update(reqRef, {
       'status': approve ? 'approved' : 'rejected',
-      if (rejectReason != null) 'rejectReason': rejectReason,
+      'rejectReason': ?rejectReason,
       'reviewedAt': FieldValue.serverTimestamp(),
     });
     if (approve) {
