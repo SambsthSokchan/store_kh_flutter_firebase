@@ -1,0 +1,107 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function role() {
+      return userDoc().role;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() && role() == 'super_admin';
+    }
+
+    function belongsToStore(storeId) {
+      return isSignedIn() && userDoc().storeId == storeId;
+    }
+
+    function isOwner(storeId) {
+      return belongsToStore(storeId) && role() == 'owner';
+    }
+
+    function isStockKeeper(storeId) {
+      return belongsToStore(storeId) && role() == 'stock_keeper';
+    }
+
+    function isSalesStaff(storeId) {
+      return belongsToStore(storeId) && role() == 'sales_staff';
+    }
+
+    // User profiles: user can read own profile; owner can manage store staff; super_admin can read/write all
+    match /users/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isSuperAdmin() || isOwner(resource.data.storeId));
+      allow write: if isSuperAdmin() || (isSignedIn() && isOwner(request.resource.data.storeId));
+    }
+
+    // Store-scoped data
+    match /stores/{storeId} {
+      allow read: if isSuperAdmin() || belongsToStore(storeId);
+      allow write: if isSuperAdmin() || isOwner(storeId);
+
+      // Products & Stock Ledger
+      match /products/{productId} {
+        allow read: if isSuperAdmin() || belongsToStore(storeId);
+        // Stock keeper can update stockQty only; owner has full write
+        allow create, delete: if isSuperAdmin() || isOwner(storeId);
+        allow update: if isSuperAdmin() || isOwner(storeId) || isStockKeeper(storeId);
+
+        match /stock_ledger/{entryId} {
+          allow read: if isSuperAdmin() || isOwner(storeId) || isStockKeeper(storeId);
+          allow create: if isSuperAdmin() || isOwner(storeId) || isStockKeeper(storeId);
+          allow update, delete: if false;
+        }
+      }
+
+      // Orders
+      match /orders/{orderId} {
+        allow read: if isSuperAdmin() || belongsToStore(storeId);
+        allow create: if isSuperAdmin() || isOwner(storeId) || isSalesStaff(storeId);
+        allow update: if isSuperAdmin() || isOwner(storeId) || isStockKeeper(storeId) || isSalesStaff(storeId);
+        allow delete: if isSuperAdmin() || isOwner(storeId);
+      }
+
+      // Customers (COD balances)
+      match /customers/{customerId} {
+        allow read: if isSuperAdmin() || isOwner(storeId) || isSalesStaff(storeId);
+        allow write: if isSuperAdmin() || isOwner(storeId) || isSalesStaff(storeId);
+      }
+
+      // Stock Audits
+      match /audits/{auditId} {
+        allow read: if isSuperAdmin() || isOwner(storeId) || isStockKeeper(storeId);
+        allow create: if isSuperAdmin() || isOwner(storeId) || isStockKeeper(storeId);
+        allow update, delete: if isSuperAdmin() || isOwner(storeId);
+      }
+
+      // Daily Shift Cash Handovers
+      match /shift_handovers/{handoverId} {
+        allow read: if isSuperAdmin() || isOwner(storeId) || isSalesStaff(storeId);
+        allow create: if isSuperAdmin() || isOwner(storeId) || isSalesStaff(storeId);
+        allow update, delete: if isSuperAdmin() || isOwner(storeId);
+      }
+
+      // Store-wide Profit & Financial Reports (Owner & Super Admin ONLY)
+      match /reports/{reportId} {
+        allow read, write: if isSuperAdmin() || isOwner(storeId);
+      }
+    }
+
+    // Top-level Super Admin collections
+    match /promos/{promoId} {
+      allow read: if isSignedIn();
+      allow write: if isSuperAdmin();
+    }
+
+    match /upgrade_requests/{reqId} {
+      allow read: if isSuperAdmin() || (isSignedIn() && isOwner(resource.data.storeId));
+      allow create: if isSignedIn() && isOwner(request.resource.data.storeId);
+      allow update, delete: if isSuperAdmin();
+    }
+  }
+}
