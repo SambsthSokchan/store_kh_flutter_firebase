@@ -1,7 +1,10 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/router/app_routes.dart';
+import '../../../core/services/firebase/firestore_repositories.dart';
+import '../../../core/services/firebase/session_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
@@ -17,11 +20,24 @@ class CustomersUnpaidCodScreen extends StatefulWidget {
 }
 
 class _CustomersUnpaidCodScreenState extends State<CustomersUnpaidCodScreen> {
+  final _session = SessionService();
+  final _customerRepo = CustomerRepository();
+  String? _storeId;
   String _tab = 'cod';
 
   @override
+  void initState() {
+    super.initState();
+    _loadStore();
+  }
+
+  Future<void> _loadStore() async {
+    final id = await _session.getStoreId();
+    if (mounted) setState(() => _storeId = id);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
@@ -37,69 +53,101 @@ class _CustomersUnpaidCodScreenState extends State<CustomersUnpaidCodScreen> {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Row(
+      body: _storeId == null || !_session.isFirebaseReady
+          ? _buildBody(context, const [])
+          : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: _customerRepo.watchCustomers(_storeId!),
+              builder: (context, snapshot) {
+                final docs = snapshot.data?.docs ?? const [];
+                final customers = docs.map((d) {
+                  final data = d.data();
+                  return (
+                    name: (data['name'] as String?) ?? 'អតិថិជន',
+                    subtitle: (data['phone'] as String?) ?? '',
+                    codUsd: ((data['unpaidCodUsd'] as num?) ?? 0).toDouble(),
+                  );
+                }).toList();
+                return _buildBody(context, customers);
+              },
+            ),
+    );
+  }
+
+  Widget _buildBody(
+    BuildContext context,
+    List<({String name, String subtitle, double codUsd})> customers,
+  ) {
+    final theme = Theme.of(context);
+    final codCustomers = customers.where((c) => c.codUsd > 0).toList();
+    final totalCod = codCustomers.fold<double>(0, (s, c) => s + c.codUsd);
+    final displayed = _tab == 'cod' ? codCustomers : customers;
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Row(
+          children: [
+            ChoiceChip(
+              label: Text('ទាំងអស់ (${customers.length})'),
+              selected: _tab == 'all',
+              onSelected: (_) => setState(() => _tab = 'all'),
+            ),
+            const SizedBox(width: 8),
+            ChoiceChip(
+              label: Text('មិនទាន់បង់ប្រាក់ / COD (${codCustomers.length})'),
+              selected: _tab == 'cod',
+              onSelected: (_) => setState(() => _tab = 'cod'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        AppCard(
+          backgroundColor: AppColors.statusUnpaidTint,
+          borderColor: AppColors.statusUnpaid.withValues(alpha: 0.3),
+          child: Row(
             children: [
-              ChoiceChip(
-                label: const Text('ទាំងអស់'),
-                selected: _tab == 'all',
-                onSelected: (_) => setState(() => _tab = 'all'),
+              const Icon(
+                Icons.account_balance_wallet_outlined,
+                color: AppColors.statusUnpaid,
+                size: 32,
               ),
-              const SizedBox(width: 8),
-              ChoiceChip(
-                label: const Text('មិនទាន់បង់ប្រាក់ / COD (4)'),
-                selected: _tab == 'cod',
-                onSelected: (_) => setState(() => _tab = 'cod'),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'ប្រាក់ COD រង់ចាំទទួលសរុប',
+                      style: theme.textTheme.labelMedium,
+                    ),
+                    Text(
+                      '${CurrencyFormatter.formatUsd(totalCod)} / ${CurrencyFormatter.formatKhrFromUsd(totalCod)}',
+                      style: AppTheme.tabular(
+                        theme.textTheme.titleLarge,
+                        color: AppColors.statusUnpaid,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      '(អតិថិជន ${codCustomers.length} នាក់)',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 14),
+        ),
+        const SizedBox(height: 14),
+        if (displayed.isEmpty)
           AppCard(
-            backgroundColor: AppColors.statusUnpaidTint,
-            borderColor: AppColors.statusUnpaid.withValues(alpha: 0.3),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.account_balance_wallet_outlined,
-                  color: AppColors.statusUnpaid,
-                  size: 32,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'ប្រាក់ COD រង់ចាំទទួលសរុប',
-                        style: theme.textTheme.labelMedium,
-                      ),
-                      Text(
-                        '${CurrencyFormatter.formatUsd(85)} / ${CurrencyFormatter.formatKhrFromUsd(85)}',
-                        style: AppTheme.tabular(
-                          theme.textTheme.titleLarge,
-                          color: AppColors.statusUnpaid,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      Text(
-                        '(អតិថិជន 4 នាក់)',
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+            child: Text(
+              'មិនទាន់មានអតិថិជនទេ។ ចុច "+ បន្ថែមអតិថិជន" ដើម្បីបន្ថែមអតិថិជនថ្មី។',
+              style: theme.textTheme.bodySmall,
             ),
-          ),
-          const SizedBox(height: 14),
-          ...[
-            ('កញ្ញា', '098 441 220 · #INV-2602', 18.00),
-            ('បូរ៉ា', '017 332 109 · #INV-2598', 32.00),
-            ('សុខុន', '012 990 112 · #INV-2595', 20.00),
-            ('ដារ៉ា', '089 551 774 · #INV-2591', 15.00),
-          ].map(
+          )
+        else
+          ...displayed.map(
             (c) => Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: AppCard(
@@ -112,23 +160,29 @@ class _CustomersUnpaidCodScreenState extends State<CustomersUnpaidCodScreen> {
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(c.$1, style: theme.textTheme.titleMedium),
-                            Text(c.$2, style: theme.textTheme.bodySmall),
+                            Text(c.name, style: theme.textTheme.titleMedium),
+                            if (c.subtitle.isNotEmpty)
+                              Text(
+                                c.subtitle,
+                                style: theme.textTheme.bodySmall,
+                              ),
                           ],
                         ),
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             Text(
-                              CurrencyFormatter.formatUsd(c.$3),
+                              CurrencyFormatter.formatUsd(c.codUsd),
                               style: AppTheme.tabular(
                                 theme.textTheme.titleMedium,
-                                color: AppColors.statusUnpaid,
+                                color: c.codUsd > 0
+                                    ? AppColors.statusUnpaid
+                                    : AppColors.brandEmeraldDark,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
                             Text(
-                              CurrencyFormatter.formatKhrFromUsd(c.$3),
+                              CurrencyFormatter.formatKhrFromUsd(c.codUsd),
                               style: AppTheme.tabular(
                                 theme.textTheme.labelSmall,
                               ),
@@ -166,8 +220,7 @@ class _CustomersUnpaidCodScreenState extends State<CustomersUnpaidCodScreen> {
               ),
             ),
           ),
-        ],
-      ),
+      ],
     );
   }
 }

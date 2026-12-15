@@ -1,8 +1,12 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/router/app_routes.dart';
 import '../../../core/services/firebase/auth_service.dart';
+import '../../../core/services/firebase/firestore_models.dart';
+import '../../../core/services/firebase/firestore_repositories.dart';
+import '../../../core/services/firebase/session_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
@@ -14,6 +18,9 @@ class SuperAdminOverviewScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final session = SessionService();
+    final adminRepo = SuperAdminRepository();
+
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 16,
@@ -21,7 +28,7 @@ class SuperAdminOverviewScreen extends StatelessWidget {
           children: [
             const Icon(
               Icons.admin_panel_settings,
-              color: AppColors.darkPrimary,
+              color: AppColors.brandEmeraldDark,
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -50,9 +57,10 @@ class SuperAdminOverviewScreen extends StatelessWidget {
             ),
           ),
           IconButton(
-            icon: const Icon(Icons.logout, color: AppColors.darkError),
+            icon: const Icon(Icons.logout, color: AppColors.statusUnpaid),
             tooltip: 'ចាកចេញពីគណនី',
             onPressed: () async {
+              SessionService.clearCache();
               final auth = AuthService();
               if (auth.isFirebaseReady) {
                 await auth.signOut();
@@ -64,71 +72,117 @@ class SuperAdminOverviewScreen extends StatelessWidget {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          GridView.count(
-            crossAxisCount: 2,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 12,
-            childAspectRatio: 1.32,
-            children: [
-              _AdminKpiCard(
-                title: 'ហាងចុះឈ្មោះសរុប',
-                icon: Icons.store_outlined,
-                value: '128',
-                subtitle: 'ហាងសរុបក្នុងប្រព័ន្ធ',
+      body: !session.isFirebaseReady
+          ? _buildBody(context, const [], const [])
+          : StreamBuilder<List<StoreSettings>>(
+              stream: adminRepo.watchAllStores(),
+              builder: (context, storeSnap) {
+                final stores = storeSnap.data ?? const <StoreSettings>[];
+                return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                  stream: adminRepo.watchUpgradeRequests(),
+                  builder: (context, reqSnap) {
+                    final reqDocs = reqSnap.data?.docs ?? const [];
+                    return _buildBody(context, stores, reqDocs);
+                  },
+                );
+              },
+            ),
+    );
+  }
+
+  Widget _buildBody(
+    BuildContext context,
+    List<StoreSettings> stores,
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> reqDocs,
+  ) {
+    final theme = Theme.of(context);
+    final paidStores = stores.where(
+      (s) => s.planStatus == 'starter' || s.planStatus == 'pro',
+    );
+    final paidPct = stores.isEmpty
+        ? '0%'
+        : '${((paidStores.length / stores.length) * 100).toStringAsFixed(1)}%';
+    final mrrUsd = stores.fold<double>(0, (sum, s) {
+      if (s.planStatus == 'pro') return sum + 18;
+      if (s.planStatus == 'starter') return sum + 6;
+      return sum;
+    });
+    final pendingReqs = reqDocs
+        .where((d) => (d.data()['status'] as String?) == 'pending')
+        .toList();
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        GridView.count(
+          crossAxisCount: 2,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          childAspectRatio: 1.32,
+          children: [
+            _AdminKpiCard(
+              title: 'ហាងចុះឈ្មោះសរុប',
+              icon: Icons.store_outlined,
+              value: '${stores.length}',
+              subtitle: 'ហាងសរុបក្នុងប្រព័ន្ធ',
+            ),
+            _AdminKpiCard(
+              title: 'គម្រោងបង់ប្រាក់',
+              badge: AppBadge(label: paidPct, variant: AppBadgeVariant.success),
+              value: '${paidStores.length}',
+              subtitle: 'Starter & Pro',
+            ),
+            _AdminKpiCard(
+              title: 'ចំណូលប្រចាំខែ (MRR)',
+              badge: const AppBadge(
+                label: 'MRR',
+                variant: AppBadgeVariant.success,
               ),
-              _AdminKpiCard(
-                title: 'គម្រោងបង់ប្រាក់',
-                badge: const AppBadge(
-                  label: '32.8%',
-                  variant: AppBadgeVariant.success,
-                ),
-                value: '42',
-                subtitle: 'Starter & Pro',
+              value: CurrencyFormatter.formatUsd(mrrUsd),
+              subtitle: CurrencyFormatter.formatKhrFromUsd(mrrUsd),
+            ),
+            _AdminKpiCard(
+              title: 'បង្កាន់ដៃរង់ចាំអនុម័ត',
+              badge: AppBadge(
+                label: pendingReqs.isEmpty ? 'ធម្មតា' : 'បន្ទាន់',
+                variant: pendingReqs.isEmpty
+                    ? AppBadgeVariant.neutral
+                    : AppBadgeVariant.error,
               ),
-              _AdminKpiCard(
-                title: 'ចំណូលប្រចាំខែ (MRR)',
-                badge: const AppBadge(
-                  label: '+18.2%',
-                  variant: AppBadgeVariant.success,
-                ),
-                value: CurrencyFormatter.formatUsd(486),
-                subtitle: CurrencyFormatter.formatKhrFromUsd(486),
-              ),
-              _AdminKpiCard(
-                title: 'បង្កាន់ដៃរង់ចាំអនុម័ត',
-                badge: const AppBadge(
-                  label: 'បន្ទាន់',
-                  variant: AppBadgeVariant.error,
-                ),
-                value: '5',
-                subtitle: 'ត្រូវពិនិត្យផ្ទៀងផ្ទាត់',
-                onTap: () => context.go(AppRoutes.superAdminApprovals),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('សំណើដំឡើងគម្រោងថ្មីៗ', style: theme.textTheme.titleMedium),
-              TextButton(
-                onPressed: () => context.go(AppRoutes.superAdminApprovals),
-                child: const Text('មើលទាំង 5'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          ...[
-            ('ហាងសុខា មីនីម៉ាត', 'Pro \$18 · \$18.00 / 73,800 ៛'),
-            ('ហាងម៉ូតដារ៉ា', 'Starter \$6 · \$6.00 / 24,600 ៛'),
-            ('កាហ្វេបឹងកេងកង', 'Pro \$18 · \$18.00 / 73,800 ៛'),
-          ].map(
-            (r) => Padding(
+              value: '${pendingReqs.length}',
+              subtitle: 'ត្រូវពិនិត្យផ្ទៀងផ្ទាត់',
+              onTap: () => context.go(AppRoutes.superAdminApprovals),
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text('សំណើដំឡើងគម្រោងថ្មីៗ', style: theme.textTheme.titleMedium),
+            TextButton(
+              onPressed: () => context.go(AppRoutes.superAdminApprovals),
+              child: Text('មើលទាំង ${pendingReqs.length}'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (pendingReqs.isEmpty)
+          AppCard(
+            child: Text(
+              'មិនទាន់មានសំណើដំឡើងគម្រោងរង់ចាំអនុម័តទេ។',
+              style: theme.textTheme.bodySmall,
+            ),
+          )
+        else
+          ...pendingReqs.take(5).map((doc) {
+            final data = doc.data();
+            final storeName = (data['storeName'] as String?) ?? doc.id;
+            final plan = (data['plan'] as String?) ?? 'Pro';
+            final amount = ((data['amountUsd'] as num?) ?? 18).toDouble();
+            return Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: AppCard(
                 onTap: () => context.go(AppRoutes.superAdminApprovals),
@@ -138,10 +192,10 @@ class SuperAdminOverviewScreen extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(r.$1, style: theme.textTheme.titleMedium),
+                          Text(storeName, style: theme.textTheme.titleMedium),
                           const SizedBox(height: 4),
                           Text(
-                            r.$2,
+                            '$plan · ${CurrencyFormatter.formatUsd(amount)} / ${CurrencyFormatter.formatKhrFromUsd(amount)}',
                             style: AppTheme.tabular(theme.textTheme.bodySmall),
                           ),
                         ],
@@ -154,10 +208,9 @@ class SuperAdminOverviewScreen extends StatelessWidget {
                   ],
                 ),
               ),
-            ),
-          ),
-        ],
-      ),
+            );
+          }),
+      ],
     );
   }
 }
@@ -202,7 +255,7 @@ class _AdminKpiCard extends StatelessWidget {
               if (badge != null)
                 badge!
               else if (icon != null)
-                Icon(icon, size: 18, color: AppColors.darkPrimary),
+                Icon(icon, size: 18, color: AppColors.brandEmeraldDark),
             ],
           ),
           Text(

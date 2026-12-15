@@ -66,6 +66,7 @@ class StoreSettings {
     this.khqrUrl,
     this.planStatus = 'trial',
     this.telegramChatId,
+    this.storeCode,
   });
 
   final String id;
@@ -77,6 +78,7 @@ class StoreSettings {
   final String? khqrUrl;
   final String planStatus;
   final String? telegramChatId;
+  final String? storeCode;
 
   factory StoreSettings.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data() ?? {};
@@ -90,6 +92,7 @@ class StoreSettings {
       khqrUrl: data['khqrUrl'] as String?,
       planStatus: (data['planStatus'] as String?) ?? 'trial',
       telegramChatId: data['telegramChatId'] as String?,
+      storeCode: data['storeCode'] as String?,
     );
   }
 
@@ -102,6 +105,7 @@ class StoreSettings {
         if (khqrUrl != null) 'khqrUrl': khqrUrl,
         'planStatus': planStatus,
         if (telegramChatId != null) 'telegramChatId': telegramChatId,
+        if (storeCode != null && storeCode!.isNotEmpty) 'storeCode': storeCode,
       };
 }
 

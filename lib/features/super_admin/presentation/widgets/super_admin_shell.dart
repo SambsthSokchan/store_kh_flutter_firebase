@@ -19,7 +19,7 @@ class SuperAdminShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Theme(
-      data: AppTheme.darkSlate(),
+      data: AppTheme.emeraldLight(),
       child: Scaffold(
         body: navigationShell,
         bottomNavigationBar: BottomNavigationBar(

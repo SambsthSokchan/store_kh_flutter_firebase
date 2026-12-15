@@ -125,15 +125,20 @@ class AuthService {
     required String businessType,
     required String storePhone,
     required String address,
+    String? storeCode,
   }) async {
     final storeRef = _firestore.collection('stores').doc();
     final batch = _firestore.batch();
+    final code = (storeCode != null && storeCode.trim().isNotEmpty)
+        ? storeCode.trim().toUpperCase()
+        : 'SK-${storeRef.id.substring(0, 4).toUpperCase()}';
 
     batch.set(storeRef, {
       'name': storeName.trim(),
       'businessType': businessType,
       'phone': normalizeKhPhone(storePhone),
       'address': address.trim(),
+      'storeCode': code,
       'exchangeRate': 4100,
       'planStatus': 'trial',
       'ownerUid': uid,
@@ -154,6 +159,7 @@ class AuthService {
   }
 
   /// Creates `users/{uid}` for self-registered staff (`sales_staff` or `stock_keeper`).
+  /// Resolves custom `storeCode` (e.g. `SBSC01`) to the matching `storeId`.
   Future<void> createStaffProfile({
     required String uid,
     required String name,
@@ -161,13 +167,23 @@ class AuthService {
     String? email,
     required UserRole role,
     required String storeId,
-  }) {
+  }) async {
+    var resolvedStoreId = storeId.trim();
+    final byCode = await _firestore
+        .collection('stores')
+        .where('storeCode', isEqualTo: resolvedStoreId.toUpperCase())
+        .limit(1)
+        .get();
+    if (byCode.docs.isNotEmpty) {
+      resolvedStoreId = byCode.docs.first.id;
+    }
+
     return _firestore.collection('users').doc(uid).set({
       'name': name.trim(),
       if (phone.trim().isNotEmpty) 'phone': normalizeKhPhone(phone),
       if (email != null && email.trim().isNotEmpty) 'email': email.trim(),
       'role': role.value,
-      'storeId': storeId.trim(),
+      'storeId': resolvedStoreId,
       'createdAt': FieldValue.serverTimestamp(),
     });
   }

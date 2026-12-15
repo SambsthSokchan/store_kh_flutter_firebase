@@ -1,16 +1,139 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/services/firebase/firestore_models.dart';
+import '../../../core/services/firebase/firestore_repositories.dart';
+import '../../../core/services/firebase/session_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/widgets/widgets.dart';
 import 'modals/telegram_report_modal.dart';
 
-class SalesProfitReportScreen extends StatelessWidget {
+class SalesProfitReportScreen extends StatefulWidget {
   const SalesProfitReportScreen({super.key});
 
   @override
+  State<SalesProfitReportScreen> createState() =>
+      _SalesProfitReportScreenState();
+}
+
+class _SalesProfitReportScreenState extends State<SalesProfitReportScreen> {
+  final _session = SessionService();
+  final _orderRepo = OrderRepository();
+  final _productRepo = ProductRepository();
+  String? _storeId;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadStore();
+  }
+
+  Future<void> _loadStore() async {
+    final id = await _session.getStoreId();
+    if (mounted) setState(() => _storeId = id);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    if (_storeId == null || !_session.isFirebaseReady) {
+      return _buildReport(
+        context: context,
+        grossUsd: 4820.00,
+        costUsd: 3277.60,
+        netProfitUsd: 1542.40,
+        unpaidCodUsd: 85.00,
+        cashPct: 0.45,
+        khqrPct: 0.35,
+        codPct: 0.20,
+        topItems: const [
+          ('១. អាវយឺត Stock Kh', '94 ចំនួន · \$1,128'),
+          ('២. អង្ករផ្កាម្លិះ ៥គក', '62 ចំនួន · \$744'),
+        ],
+      );
+    }
+
+    return StreamBuilder<List<ProductModel>>(
+      stream: _productRepo.watchProducts(_storeId!),
+      builder: (context, prodSnap) {
+        final products = prodSnap.data ?? const <ProductModel>[];
+        final costById = {for (final p in products) p.id: p.costPriceUsd};
+
+        return StreamBuilder<List<OrderModel>>(
+          stream: _orderRepo.watchOrders(_storeId!),
+          builder: (context, orderSnap) {
+            final orders = orderSnap.data ?? const <OrderModel>[];
+            final gross = orders.fold<double>(0, (s, o) => s + o.totalUsd);
+            var cost = 0.0;
+            final itemTotals = <String, ({int qty, double usd})>{};
+
+            for (final o in orders) {
+              for (final item in o.items) {
+                final unitCost = costById[item.productId];
+                cost += (unitCost ?? item.unitPriceUsd * 0.68) * item.qty;
+                final prev = itemTotals[item.name];
+                itemTotals[item.name] = (
+                  qty: (prev?.qty ?? 0) + item.qty,
+                  usd: (prev?.usd ?? 0) + (item.unitPriceUsd * item.qty),
+                );
+              }
+            }
+            if (orders.isNotEmpty && cost == 0) {
+              cost = gross * 0.68;
+            }
+            final net = gross - cost;
+            final unpaidCod = orders
+                .where((o) => o.paymentMethod == 'COD' && o.status != 'paid')
+                .fold<double>(0, (s, o) => s + o.totalUsd);
+
+            final totalCount = orders.length;
+            final cashCount = orders
+                .where((o) => o.paymentMethod == 'សាច់ប្រាក់' || o.paymentMethod == 'Cash')
+                .length;
+            final khqrCount =
+                orders.where((o) => o.paymentMethod == 'KHQR').length;
+            final codCount =
+                orders.where((o) => o.paymentMethod == 'COD').length;
+
+            final sortedItems = itemTotals.entries.toList()
+              ..sort((a, b) => b.value.usd.compareTo(a.value.usd));
+            final topItems = sortedItems.take(3).indexed.map((e) {
+              final idx = e.$1 + 1;
+              final entry = e.$2;
+              return (
+                '$idx. ${entry.key}',
+                '${entry.value.qty} ចំនួន · ${CurrencyFormatter.formatUsd(entry.value.usd)}',
+              );
+            }).toList();
+
+            return _buildReport(
+              context: context,
+              grossUsd: gross,
+              costUsd: cost,
+              netProfitUsd: net,
+              unpaidCodUsd: unpaidCod,
+              cashPct: totalCount == 0 ? 0 : cashCount / totalCount,
+              khqrPct: totalCount == 0 ? 0 : khqrCount / totalCount,
+              codPct: totalCount == 0 ? 0 : codCount / totalCount,
+              topItems: topItems,
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildReport({
+    required BuildContext context,
+    required double grossUsd,
+    required double costUsd,
+    required double netProfitUsd,
+    required double unpaidCodUsd,
+    required double cashPct,
+    required double khqrPct,
+    required double codPct,
+    required List<(String, String)> topItems,
+  }) {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
@@ -30,7 +153,7 @@ class SalesProfitReportScreen extends StatelessWidget {
           const Align(
             alignment: Alignment.centerLeft,
             child: AppBadge(
-              label: 'ខែធ្នូ ២០២៦ · ម្ចាស់ហាងប៉ុណ្ណោះ',
+              label: 'ម្ចាស់ហាងប៉ុណ្ណោះ',
               variant: AppBadgeVariant.success,
               icon: Icons.lock_outline,
             ),
@@ -46,22 +169,22 @@ class SalesProfitReportScreen extends StatelessWidget {
             children: [
               _ReportStatCard(
                 label: 'ចំណូលដុល',
-                usd: 4820.00,
+                usd: grossUsd,
                 color: AppColors.lightOnBackground,
               ),
               _ReportStatCard(
                 label: 'ថ្លៃដើមទំនិញ',
-                usd: 3277.60,
+                usd: costUsd,
                 color: AppColors.lightOnSurfaceVariant,
               ),
               _ReportStatCard(
                 label: 'ប្រាក់ចំណេញសុទ្ធ',
-                usd: 1542.40,
+                usd: netProfitUsd,
                 color: AppColors.brandEmeraldDark,
               ),
               _ReportStatCard(
                 label: 'ប្រាក់ COD រង់ចាំទទួល',
-                usd: 85.00,
+                usd: unpaidCodUsd,
                 color: AppColors.statusUnpaid,
               ),
             ],
@@ -75,19 +198,19 @@ class SalesProfitReportScreen extends StatelessWidget {
                 const SizedBox(height: 12),
                 _ProgressRow(
                   label: 'សាច់ប្រាក់',
-                  percent: 0.45,
+                  percent: cashPct,
                   color: AppColors.brandEmerald,
                 ),
                 const SizedBox(height: 10),
                 _ProgressRow(
                   label: 'KHQR',
-                  percent: 0.35,
+                  percent: khqrPct,
                   color: AppColors.warehouseBlue,
                 ),
                 const SizedBox(height: 10),
                 _ProgressRow(
                   label: 'COD',
-                  percent: 0.20,
+                  percent: codPct,
                   color: AppColors.statusPending,
                 ),
               ],
@@ -100,33 +223,38 @@ class SalesProfitReportScreen extends StatelessWidget {
               children: [
                 Text('ទំនិញលក់ដាច់ជាងគេ', style: theme.textTheme.titleMedium),
                 const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      '១. អាវយឺត Stock Kh',
-                      style: theme.textTheme.bodyLarge,
-                    ),
-                    Text(
-                      '94 ចំនួន · \$1,128',
-                      style: AppTheme.tabular(theme.textTheme.labelLarge),
-                    ),
-                  ],
-                ),
-                const Divider(height: 18),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      '២. អង្ករផ្កាម្លិះ ៥គក',
-                      style: theme.textTheme.bodyLarge,
-                    ),
-                    Text(
-                      '62 ចំនួន · \$744',
-                      style: AppTheme.tabular(theme.textTheme.labelLarge),
-                    ),
-                  ],
-                ),
+                if (topItems.isEmpty)
+                  Text(
+                    'មិនទាន់មានទិន្នន័យលក់នៅឡើយទេ។',
+                    style: theme.textTheme.bodySmall,
+                  )
+                else
+                  ...List.generate(topItems.length, (i) {
+                    final item = topItems[i];
+                    return Column(
+                      children: [
+                        if (i > 0) const Divider(height: 18),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                item.$1,
+                                style: theme.textTheme.bodyLarge,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            Text(
+                              item.$2,
+                              style: AppTheme.tabular(
+                                theme.textTheme.labelLarge,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    );
+                  }),
               ],
             ),
           ),

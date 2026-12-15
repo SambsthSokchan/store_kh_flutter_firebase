@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/services/firebase/firestore_repositories.dart';
+import '../../../../core/services/firebase/session_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/widgets.dart';
@@ -98,7 +100,19 @@ class _ConfirmAuditModalBodyState extends State<_ConfirmAuditModalBody> {
               const SizedBox(height: 16),
               AppButton(
                 label: 'បញ្ជាក់ និងកែតម្រូវស្តុក',
-                onPressed: () {
+                onPressed: () async {
+                  final session = SessionService();
+                  final storeId = await session.getStoreId();
+                  if (storeId != null && session.isFirebaseReady) {
+                    await OperationsRepository().submitStockAudit(
+                      storeId: storeId,
+                      totalSkus: 42,
+                      matchedSkus: 39,
+                      discrepantSkus: 3,
+                      note: _noteController.text.trim(),
+                    );
+                  }
+                  if (!context.mounted) return;
                   Navigator.of(context).pop();
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(

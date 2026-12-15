@@ -2,6 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/router/app_routes.dart';
+import '../../../core/services/firebase/firestore_models.dart';
+import '../../../core/services/firebase/firestore_repositories.dart';
+import '../../../core/services/firebase/session_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
@@ -9,12 +12,144 @@ import '../../../core/widgets/widgets.dart';
 import 'modals/stock_adjust_modal.dart';
 import 'modals/upgrade_plan_modal.dart';
 
-class OwnerDashboardScreen extends StatelessWidget {
+class OwnerDashboardScreen extends StatefulWidget {
   const OwnerDashboardScreen({super.key});
 
   @override
+  State<OwnerDashboardScreen> createState() => _OwnerDashboardScreenState();
+}
+
+class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
+  final _session = SessionService();
+  final _storeRepo = StoreRepository();
+  final _productRepo = ProductRepository();
+  final _orderRepo = OrderRepository();
+
+  AppUserProfile? _profile;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  Future<void> _loadProfile() async {
+    final profile = await _session.getCurrentProfile(refresh: true);
+    if (mounted) setState(() => _profile = profile);
+  }
+
+  String _initials(String name) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return 'សខ';
+    return trimmed.length >= 2 ? trimmed.substring(0, 2).toUpperCase() : trimmed;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final storeId = _profile?.storeId;
+    if (storeId == null || !_session.isFirebaseReady) {
+      return _buildDashboard(
+        context: context,
+        storeName: 'ហាងសុខា មីនីម៉ាត',
+        initials: 'សខ',
+        exchangeRate: 4100,
+        revenueUsd: 4820,
+        profitUsd: 1542.40,
+        orderCount: 184,
+        unpaidCodCount: 4,
+        lowStockProducts: const [
+          ProductModel(
+            id: 'demo-1',
+            name: 'អង្ករផ្កាម្លិះ ៥គក',
+            sku: 'SKU-004',
+            category: '',
+            sellPriceUsd: 12,
+            costPriceUsd: 9,
+            stockQty: 2,
+          ),
+          ProductModel(
+            id: 'demo-2',
+            name: 'ទឹកដោះគោខាប់ ៣៨០ក្រ',
+            sku: 'SKU-019',
+            category: '',
+            sellPriceUsd: 2.5,
+            costPriceUsd: 1.6,
+            stockQty: 4,
+          ),
+          ProductModel(
+            id: 'demo-3',
+            name: 'កាហ្វេឡាតេទឹកកក',
+            sku: 'SKU-027',
+            category: '',
+            sellPriceUsd: 4.5,
+            costPriceUsd: 2.2,
+            stockQty: 3,
+          ),
+        ],
+      );
+    }
+
+    return StreamBuilder<StoreSettings?>(
+      stream: _storeRepo.watchStore(storeId),
+      builder: (context, storeSnap) {
+        final store = storeSnap.data;
+        return StreamBuilder<List<ProductModel>>(
+          stream: _productRepo.watchProducts(storeId),
+          builder: (context, prodSnap) {
+            final products = prodSnap.data ?? const <ProductModel>[];
+            final lowStock = products
+                .where((p) => p.stockQty <= p.lowStockThreshold)
+                .toList();
+
+            return StreamBuilder<List<OrderModel>>(
+              stream: _orderRepo.watchOrders(storeId),
+              builder: (context, orderSnap) {
+                final orders = orderSnap.data ?? const <OrderModel>[];
+                final revenue = orders.fold<double>(
+                  0,
+                  (sum, o) => sum + o.totalUsd,
+                );
+                final unpaidCod = orders
+                    .where((o) => o.paymentMethod == 'COD' && o.status != 'paid')
+                    .length;
+
+                return _buildDashboard(
+                  context: context,
+                  storeName: store?.name.isNotEmpty == true
+                      ? store!.name
+                      : 'ហាងរបស់ខ្ញុំ',
+                  initials: _initials(_profile?.name ?? ''),
+                  exchangeRate: store?.exchangeRate ?? 4100,
+                  revenueUsd: revenue,
+                  profitUsd: revenue * 0.32,
+                  orderCount: orders.length,
+                  unpaidCodCount: unpaidCod,
+                  lowStockProducts: lowStock,
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildDashboard({
+    required BuildContext context,
+    required String storeName,
+    required String initials,
+    required double exchangeRate,
+    required double revenueUsd,
+    required double profitUsd,
+    required int orderCount,
+    required int unpaidCodCount,
+    required List<ProductModel> lowStockProducts,
+  }) {
     final theme = Theme.of(context);
+    final profitPct = revenueUsd > 0
+        ? '${((profitUsd / revenueUsd) * 100).toStringAsFixed(1)}%'
+        : '0.0%';
+
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 16,
@@ -43,7 +178,7 @@ class OwnerDashboardScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'ហាងសុខា មីនីម៉ាត',
+                    storeName,
                     style: theme.textTheme.titleMedium,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -54,7 +189,10 @@ class OwnerDashboardScreen extends StatelessWidget {
                         variant: AppBadgeVariant.success,
                       ),
                       const SizedBox(width: 6),
-                      Text('\$1 = 4,100 ៛', style: theme.textTheme.labelSmall),
+                      Text(
+                        '\$1 = ${exchangeRate.round()} ៛',
+                        style: theme.textTheme.labelSmall,
+                      ),
                     ],
                   ),
                 ],
@@ -76,12 +214,12 @@ class OwnerDashboardScreen extends StatelessWidget {
             child: InkWell(
               onTap: () => context.push(AppRoutes.ownerProfileSecurity),
               borderRadius: BorderRadius.circular(9999),
-              child: const CircleAvatar(
+              child: CircleAvatar(
                 radius: 16,
                 backgroundColor: AppColors.brandEmeraldTint,
                 child: Text(
-                  'សខ',
-                  style: TextStyle(
+                  initials,
+                  style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: AppColors.brandEmeraldDark,
@@ -128,24 +266,24 @@ class OwnerDashboardScreen extends StatelessWidget {
                 title: 'ចំណូលប្រចាំខែ',
                 icon: Icons.payments_outlined,
                 iconColor: AppColors.brandEmeraldDark,
-                value: CurrencyFormatter.formatUsd(4820),
-                subtitle: CurrencyFormatter.formatKhrFromUsd(4820),
+                value: CurrencyFormatter.formatUsd(revenueUsd),
+                subtitle: CurrencyFormatter.formatKhrFromUsd(revenueUsd),
               ),
               _KpiCard(
                 title: 'ប្រាក់ចំណេញដុល',
-                badge: const AppBadge(
-                  label: '32.0%',
+                badge: AppBadge(
+                  label: profitPct,
                   variant: AppBadgeVariant.success,
                 ),
-                value: CurrencyFormatter.formatUsd(1542.40),
-                subtitle: CurrencyFormatter.formatKhrFromUsd(1542.40),
+                value: CurrencyFormatter.formatUsd(profitUsd),
+                subtitle: CurrencyFormatter.formatKhrFromUsd(profitUsd),
               ),
               _KpiCard(
                 title: 'ការបញ្ជាទិញសរុប',
                 icon: Icons.receipt_long_outlined,
                 iconColor: AppColors.warehouseBlue,
-                value: '184',
-                subtitle: 'មិនទាន់បង់ប្រាក់ COD: 4',
+                value: '$orderCount',
+                subtitle: 'មិនទាន់បង់ប្រាក់ COD: $unpaidCodCount',
                 subtitleColor: AppColors.statusUnpaid,
                 onTap: () => context.push(AppRoutes.ownerCustomersCod),
               ),
@@ -153,9 +291,13 @@ class OwnerDashboardScreen extends StatelessWidget {
                 title: 'ទំនិញជិតអស់ស្តុក',
                 icon: Icons.warning_amber_rounded,
                 iconColor: AppColors.statusPending,
-                value: '3',
-                subtitle: 'ត្រូវបំពេញបន្ថែម',
-                subtitleColor: AppColors.statusPending,
+                value: '${lowStockProducts.length}',
+                subtitle: lowStockProducts.isEmpty
+                    ? 'ស្តុកគ្រប់គ្រាន់'
+                    : 'ត្រូវបំពេញបន្ថែម',
+                subtitleColor: lowStockProducts.isEmpty
+                    ? AppColors.brandEmeraldDark
+                    : AppColors.statusPending,
                 onTap: () => context.go(AppRoutes.ownerStock),
               ),
             ],
@@ -165,52 +307,66 @@ class OwnerDashboardScreen extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text('ទំនិញជិតអស់ស្តុក', style: theme.textTheme.titleMedium),
-              const AppBadge(label: '3 មុខ', variant: AppBadgeVariant.warning),
+              AppBadge(
+                label: '${lowStockProducts.length} មុខ',
+                variant: AppBadgeVariant.warning,
+              ),
             ],
           ),
           const SizedBox(height: 10),
-          ...[
-            ('អង្ករផ្កាម្លិះ ៥គក', 'SKU-004 · នៅសល់ ២ ថង់'),
-            ('ទឹកដោះគោខាប់ ៣៨០ក្រ', 'SKU-019 · នៅសល់ ៤ កំប៉ុង'),
-            ('កាហ្វេឡាតេទឹកកក', 'SKU-027 · នៅសល់ ៣ ប្រអប់'),
-          ].map(
-            (item) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: AppCard(
-                onTap: () => context.push(AppRoutes.ownerProductDetail),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: AppColors.statusPendingTint,
-                        borderRadius: BorderRadius.circular(10),
+          if (lowStockProducts.isEmpty)
+            AppCard(
+              child: Text(
+                'មិនទាន់មានទំនិញជិតអស់ស្តុកទេ។ ចុច "+ បន្ថែមស្តុក" ឬទៅកាន់ផ្ទាំង "ស្តុក" ដើម្បីបន្ថែមទំនិញថ្មី។',
+                style: theme.textTheme.bodySmall,
+              ),
+            )
+          else
+            ...lowStockProducts.map(
+              (item) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: AppCard(
+                  onTap: () =>
+                      context.push(AppRoutes.ownerProductDetail, extra: item),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: AppColors.statusPendingTint,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(
+                          Icons.inventory_2_outlined,
+                          color: Color(0xFFB45309),
+                        ),
                       ),
-                      child: const Icon(
-                        Icons.inventory_2_outlined,
-                        color: Color(0xFFB45309),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(item.name, style: theme.textTheme.titleMedium),
+                            Text(
+                              '${item.sku} · នៅសល់ ${item.stockQty}',
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(item.$1, style: theme.textTheme.titleMedium),
-                          Text(item.$2, style: theme.textTheme.bodySmall),
-                        ],
+                      TextButton(
+                        onPressed: () => showStockAdjustModal(
+                          context,
+                          productId: item.id,
+                        ),
+                        child: const Text('+ បញ្ចូលស្តុក'),
                       ),
-                    ),
-                    TextButton(
-                      onPressed: () => showStockAdjustModal(context),
-                      child: const Text('+ បញ្ចូលស្តុក'),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
           const SizedBox(height: 8),
           Row(
             children: [

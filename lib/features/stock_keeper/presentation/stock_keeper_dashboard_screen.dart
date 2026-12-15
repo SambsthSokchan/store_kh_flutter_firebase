@@ -2,16 +2,112 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/router/app_routes.dart';
+import '../../../core/services/firebase/firestore_models.dart';
+import '../../../core/services/firebase/firestore_repositories.dart';
+import '../../../core/services/firebase/session_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../owner/presentation/modals/stock_adjust_modal.dart';
 
-class StockKeeperDashboardScreen extends StatelessWidget {
+class StockKeeperDashboardScreen extends StatefulWidget {
   const StockKeeperDashboardScreen({super.key});
 
   @override
+  State<StockKeeperDashboardScreen> createState() =>
+      _StockKeeperDashboardScreenState();
+}
+
+class _StockKeeperDashboardScreenState
+    extends State<StockKeeperDashboardScreen> {
+  final _session = SessionService();
+  final _storeRepo = StoreRepository();
+  final _productRepo = ProductRepository();
+  final _orderRepo = OrderRepository();
+
+  AppUserProfile? _profile;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  Future<void> _loadProfile() async {
+    final p = await _session.getCurrentProfile(refresh: true);
+    if (mounted) setState(() => _profile = p);
+  }
+
+  String _initials(String name) {
+    final t = name.trim();
+    if (t.isEmpty) return 'វស';
+    return t.length >= 2 ? t.substring(0, 2).toUpperCase() : t;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final storeId = _profile?.storeId;
+    if (storeId == null || !_session.isFirebaseReady) {
+      return _buildDashboard(
+        context: context,
+        storeName: 'ហាងសុខា មីនីម៉ាត',
+        initials: _initials(_profile?.name ?? ''),
+        skuCount: 42,
+        totalUnits: 380,
+        lowStockCount: 3,
+        pendingOrders: const [],
+      );
+    }
+
+    return StreamBuilder<StoreSettings?>(
+      stream: _storeRepo.watchStore(storeId),
+      builder: (context, storeSnap) {
+        final store = storeSnap.data;
+        return StreamBuilder<List<ProductModel>>(
+          stream: _productRepo.watchProducts(storeId),
+          builder: (context, prodSnap) {
+            final products = prodSnap.data ?? const <ProductModel>[];
+            final totalUnits = products.fold<int>(
+              0,
+              (s, p) => s + p.stockQty,
+            );
+            final lowCount = products
+                .where((p) => p.stockQty <= p.lowStockThreshold)
+                .length;
+            return StreamBuilder<List<OrderModel>>(
+              stream: _orderRepo.watchOrders(storeId),
+              builder: (context, orderSnap) {
+                final pending = (orderSnap.data ?? const <OrderModel>[])
+                    .where((o) => o.packingStatus == 'pending')
+                    .toList();
+                return _buildDashboard(
+                  context: context,
+                  storeName: store?.name.isNotEmpty == true
+                      ? store!.name
+                      : 'ហាងរបស់ខ្ញុំ',
+                  initials: _initials(_profile?.name ?? ''),
+                  skuCount: products.length,
+                  totalUnits: totalUnits,
+                  lowStockCount: lowCount,
+                  pendingOrders: pending,
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildDashboard({
+    required BuildContext context,
+    required String storeName,
+    required String initials,
+    required int skuCount,
+    required int totalUnits,
+    required int lowStockCount,
+    required List<OrderModel> pendingOrders,
+  }) {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
@@ -40,7 +136,11 @@ class StockKeeperDashboardScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('ហាងសុខា មីនីម៉ាត', style: theme.textTheme.titleMedium),
+                  Text(
+                    storeName,
+                    style: theme.textTheme.titleMedium,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                   const AppBadge(
                     label: 'អ្នកគ្រប់គ្រងស្តុក',
                     variant: AppBadgeVariant.info,
@@ -60,12 +160,12 @@ class StockKeeperDashboardScreen extends StatelessWidget {
             child: InkWell(
               onTap: () => context.push(AppRoutes.ownerProfileSecurity),
               borderRadius: BorderRadius.circular(9999),
-              child: const CircleAvatar(
+              child: CircleAvatar(
                 radius: 16,
                 backgroundColor: AppColors.warehouseBlueTint,
                 child: Text(
-                  'វស',
-                  style: TextStyle(
+                  initials,
+                  style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: AppColors.warehouseBlue,
@@ -111,27 +211,27 @@ class StockKeeperDashboardScreen extends StatelessWidget {
               _WarehouseKpiCard(
                 title: 'មុខទំនិញ SKUs',
                 icon: Icons.qr_code_2,
-                value: '42',
+                value: '$skuCount',
                 subtitle: 'តម្លៃសរុប: ***',
               ),
               _WarehouseKpiCard(
                 title: 'ចំនួនស្តុកសរុប',
                 icon: Icons.warehouse_outlined,
-                value: '380',
+                value: '$totalUnits',
                 subtitle: 'ឯកតាក្នុងឃ្លាំង',
               ),
               _WarehouseKpiCard(
                 title: 'ស្តុកតិច',
                 icon: Icons.warning_amber_rounded,
                 iconColor: AppColors.statusPending,
-                value: '3',
+                value: '$lowStockCount',
                 subtitle: 'ត្រូវបំពេញ',
               ),
               _WarehouseKpiCard(
                 title: 'រង់ចាំខ្ចប់',
                 icon: Icons.local_shipping_outlined,
                 iconColor: AppColors.warehouseBlue,
-                value: '4',
+                value: '${pendingOrders.length}',
                 subtitle: 'តម្លៃបញ្ជាទិញ: ***',
               ),
             ],
@@ -185,50 +285,64 @@ class StockKeeperDashboardScreen extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text('ការបញ្ជាទិញត្រូវខ្ចប់', style: theme.textTheme.titleMedium),
-              const AppBadge(label: '4 កញ្ចប់', variant: AppBadgeVariant.info),
+              AppBadge(
+                label: '${pendingOrders.length} កញ្ចប់',
+                variant: AppBadgeVariant.info,
+              ),
             ],
           ),
           const SizedBox(height: 10),
-          ...[
-            ('#INV-2602 · ៣ មុខ', 'តម្លៃសរុប: *** · ចាត់ចែងដោយឃ្លាំង'),
-            ('#INV-2603 · ២ មុខ', 'តម្លៃសរុប: *** · ដឹកជញ្ជូនភ្នំពេញ'),
-          ].map(
-            (p) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: AppCard(
-                child: Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: AppColors.warehouseBlueTint,
-                        borderRadius: BorderRadius.circular(10),
+          if (pendingOrders.isEmpty)
+            AppCard(
+              child: Text(
+                'មិនទាន់មានកញ្ចប់រង់ចាំខ្ចប់ទេ។',
+                style: theme.textTheme.bodySmall,
+              ),
+            )
+          else
+            ...pendingOrders.map(
+              (o) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: AppCard(
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: AppColors.warehouseBlueTint,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(
+                          Icons.inventory_2_outlined,
+                          color: AppColors.warehouseBlue,
+                        ),
                       ),
-                      child: const Icon(
-                        Icons.inventory_2_outlined,
-                        color: AppColors.warehouseBlue,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${o.invoiceNumber} · ${o.items.length} មុខ',
+                              style: theme.textTheme.titleMedium,
+                            ),
+                            Text(
+                              'តម្លៃសរុប: *** · ចាត់ចែងដោយឃ្លាំង',
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(p.$1, style: theme.textTheme.titleMedium),
-                          Text(p.$2, style: theme.textTheme.bodySmall),
-                        ],
+                      const AppBadge(
+                        label: 'ត្រូវខ្ចប់',
+                        variant: AppBadgeVariant.warning,
                       ),
-                    ),
-                    const AppBadge(
-                      label: 'ត្រូវខ្ចប់',
-                      variant: AppBadgeVariant.warning,
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );

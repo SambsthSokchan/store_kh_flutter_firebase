@@ -33,16 +33,18 @@ service cloud.firestore {
       return belongsToStore(storeId) && role() == 'sales_staff';
     }
 
-    // User profiles: user can read own profile; owner can manage store staff; super_admin can read/write all
+    // User profiles: user can create/read/update own profile; owner can manage store staff; super_admin can read/write all
     match /users/{uid} {
       allow read: if isSignedIn() && (request.auth.uid == uid || isSuperAdmin() || isOwner(resource.data.storeId));
-      allow write: if isSuperAdmin() || (isSignedIn() && isOwner(request.resource.data.storeId));
+      allow create: if isSignedIn() && request.auth.uid == uid;
+      allow update, delete: if isSuperAdmin() || (isSignedIn() && (request.auth.uid == uid || isOwner(resource.data.storeId)));
     }
 
     // Store-scoped data
     match /stores/{storeId} {
-      allow read: if isSuperAdmin() || belongsToStore(storeId);
-      allow write: if isSuperAdmin() || isOwner(storeId);
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && request.resource.data.ownerUid == request.auth.uid;
+      allow update, delete: if isSuperAdmin() || isOwner(storeId);
 
       // Products & Stock Ledger
       match /products/{productId} {
@@ -94,6 +96,11 @@ service cloud.firestore {
 
     // Top-level Super Admin collections
     match /promos/{promoId} {
+      allow read: if isSignedIn();
+      allow write: if isSuperAdmin();
+    }
+
+    match /announcements/{announcementId} {
       allow read: if isSignedIn();
       allow write: if isSuperAdmin();
     }

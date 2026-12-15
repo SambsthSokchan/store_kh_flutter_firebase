@@ -1,5 +1,6 @@
 import 'package:go_router/go_router.dart';
 
+import '../../core/services/firebase/firestore_models.dart';
 import '../../features/auth/presentation/forgot_password_screen.dart';
 import '../../features/auth/presentation/login_screen.dart';
 import '../../features/auth/presentation/register_step1_screen.dart';
@@ -62,7 +63,9 @@ final GoRouter appRouter = GoRouter(
     ),
     GoRoute(
       path: AppRoutes.registerStep1,
-      builder: (_, _) => const RegisterStep1Screen(),
+      builder: (_, state) => RegisterStep1Screen(
+        staffOnly: state.uri.queryParameters['mode'] == 'staff',
+      ),
     ),
     GoRoute(
       path: AppRoutes.registerStep2,
@@ -135,7 +138,9 @@ final GoRouter appRouter = GoRouter(
     ),
     GoRoute(
       path: AppRoutes.ownerProductDetail,
-      builder: (_, _) => const ProductDetailLedgerScreen(),
+      builder: (_, state) => ProductDetailLedgerScreen(
+        product: state.extra as ProductModel?,
+      ),
     ),
     GoRoute(
       path: AppRoutes.ownerOrderDetails,

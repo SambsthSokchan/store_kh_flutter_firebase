@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/services/firebase/firestore_repositories.dart';
+import '../../../../core/services/firebase/session_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
@@ -101,7 +103,19 @@ class _ConfirmHandoverModalBody extends StatelessWidget {
           const SizedBox(height: 18),
           AppButton(
             label: 'បញ្ជាក់ និងផ្ញើជូនម្ចាស់ហាង',
-            onPressed: () {
+            onPressed: () async {
+              final session = SessionService();
+              final storeId = await session.getStoreId();
+              if (storeId != null && session.isFirebaseReady) {
+                await OperationsRepository().submitShiftHandover(
+                  storeId: storeId,
+                  staffUid: session.currentUid ?? '',
+                  cashUsd: 64.0,
+                  khqrUsd: 48.5,
+                  codUsd: 18.0,
+                );
+              }
+              if (!context.mounted) return;
               Navigator.of(context).pop();
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(

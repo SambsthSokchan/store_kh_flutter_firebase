@@ -20,6 +20,7 @@ class RegisterStep3Screen extends StatefulWidget {
 class _RegisterStep3ScreenState extends State<RegisterStep3Screen> {
   final _authService = AuthService();
   final _storeNameController = TextEditingController();
+  final _storeCodeController = TextEditingController();
   final _phoneController = TextEditingController();
   final _addressController = TextEditingController();
   String _selectedType = 'សម្លៀកបំពាក់';
@@ -35,6 +36,7 @@ class _RegisterStep3ScreenState extends State<RegisterStep3Screen> {
   @override
   void dispose() {
     _storeNameController.dispose();
+    _storeCodeController.dispose();
     _phoneController.dispose();
     _addressController.dispose();
     super.dispose();
@@ -60,6 +62,7 @@ class _RegisterStep3ScreenState extends State<RegisterStep3Screen> {
         businessType: _selectedType,
         storePhone: _phoneController.text,
         address: _addressController.text,
+        storeCode: _storeCodeController.text,
       );
       if (!mounted) return;
       context.go(AppRoutes.ownerDashboard);
@@ -111,6 +114,13 @@ class _RegisterStep3ScreenState extends State<RegisterStep3Screen> {
                 hintText: 'ឧ. ហាង សុខា ម៉ាត',
                 controller: _storeNameController,
                 prefixIcon: const Icon(Icons.storefront_outlined),
+              ),
+              const SizedBox(height: 16),
+              AppInputField(
+                label: 'លេខកូដហាង (Store Code សម្រាប់បុគ្គលិក)',
+                hintText: 'ឧ. SBSC01 (ទុកទទេដើម្បីបង្កើតស្វ័យប្រវត្តិ)',
+                controller: _storeCodeController,
+                prefixIcon: const Icon(Icons.qr_code_outlined),
               ),
               const SizedBox(height: 16),
               Text('ប្រភេទអាជីវកម្ម', style: theme.textTheme.labelLarge),

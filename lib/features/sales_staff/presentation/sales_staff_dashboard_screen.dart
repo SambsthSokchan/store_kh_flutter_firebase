@@ -2,6 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/router/app_routes.dart';
+import '../../../core/services/firebase/firestore_models.dart';
+import '../../../core/services/firebase/firestore_repositories.dart';
+import '../../../core/services/firebase/session_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
@@ -16,10 +19,112 @@ class SalesStaffDashboardScreen extends StatefulWidget {
 }
 
 class _SalesStaffDashboardScreenState extends State<SalesStaffDashboardScreen> {
+  final _session = SessionService();
+  final _storeRepo = StoreRepository();
+  final _orderRepo = OrderRepository();
+  final _productRepo = ProductRepository();
+
+  AppUserProfile? _profile;
   int _tabIndex = 0;
 
   @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  Future<void> _loadProfile() async {
+    final p = await _session.getCurrentProfile(refresh: true);
+    if (mounted) setState(() => _profile = p);
+  }
+
+  String _initials(String name) {
+    final t = name.trim();
+    if (t.isEmpty) return 'បល';
+    return t.length >= 2 ? t.substring(0, 2).toUpperCase() : t;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final storeId = _profile?.storeId;
+    if (storeId == null || !_session.isFirebaseReady) {
+      return _buildDashboard(
+        context: context,
+        storeName: 'ហាងសុខា មីនីម៉ាត',
+        initials: _initials(_profile?.name ?? ''),
+        exchangeRate: 4100,
+        lowStockCount: 3,
+        products: const [],
+        orders: const [
+          OrderModel(
+            id: 'INV-2604',
+            invoiceNumber: '#INV-2604',
+            customerName: 'សុភ័ក្រ្ត',
+            customerPhone: '',
+            items: [],
+            totalUsd: 25.50,
+            paymentMethod: 'KHQR',
+            status: 'paid',
+            packingStatus: 'pending',
+          ),
+          OrderModel(
+            id: 'INV-2602',
+            invoiceNumber: '#INV-2602',
+            customerName: 'កញ្ញា',
+            customerPhone: '',
+            items: [],
+            totalUsd: 18.00,
+            paymentMethod: 'COD',
+            status: 'unpaid',
+            packingStatus: 'packed',
+          ),
+        ],
+      );
+    }
+
+    return StreamBuilder<StoreSettings?>(
+      stream: _storeRepo.watchStore(storeId),
+      builder: (context, storeSnap) {
+        final store = storeSnap.data;
+        return StreamBuilder<List<ProductModel>>(
+          stream: _productRepo.watchProducts(storeId),
+          builder: (context, prodSnap) {
+            final products = prodSnap.data ?? const <ProductModel>[];
+            final lowCount = products
+                .where((p) => p.stockQty <= p.lowStockThreshold)
+                .length;
+            return StreamBuilder<List<OrderModel>>(
+              stream: _orderRepo.watchOrders(storeId),
+              builder: (context, orderSnap) {
+                final orders = orderSnap.data ?? const <OrderModel>[];
+                return _buildDashboard(
+                  context: context,
+                  storeName: store?.name.isNotEmpty == true
+                      ? store!.name
+                      : 'ហាងរបស់ខ្ញុំ',
+                  initials: _initials(_profile?.name ?? ''),
+                  exchangeRate: store?.exchangeRate ?? 4100,
+                  lowStockCount: lowCount,
+                  products: products,
+                  orders: orders,
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildDashboard({
+    required BuildContext context,
+    required String storeName,
+    required String initials,
+    required double exchangeRate,
+    required int lowStockCount,
+    required List<ProductModel> products,
+    required List<OrderModel> orders,
+  }) {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
@@ -48,7 +153,11 @@ class _SalesStaffDashboardScreenState extends State<SalesStaffDashboardScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('ហាងសុខា មីនីម៉ាត', style: theme.textTheme.titleMedium),
+                  Text(
+                    storeName,
+                    style: theme.textTheme.titleMedium,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                   Row(
                     children: [
                       const AppBadge(
@@ -56,7 +165,10 @@ class _SalesStaffDashboardScreenState extends State<SalesStaffDashboardScreen> {
                         variant: AppBadgeVariant.success,
                       ),
                       const SizedBox(width: 6),
-                      Text('\$1 = 4,100 ៛', style: theme.textTheme.labelSmall),
+                      Text(
+                        '\$1 = ${exchangeRate.round()} ៛',
+                        style: theme.textTheme.labelSmall,
+                      ),
                     ],
                   ),
                 ],
@@ -74,12 +186,12 @@ class _SalesStaffDashboardScreenState extends State<SalesStaffDashboardScreen> {
             child: InkWell(
               onTap: () => context.push(AppRoutes.ownerProfileSecurity),
               borderRadius: BorderRadius.circular(9999),
-              child: const CircleAvatar(
+              child: CircleAvatar(
                 radius: 16,
                 backgroundColor: AppColors.brandEmeraldTint,
                 child: Text(
-                  'បល',
-                  style: TextStyle(
+                  initials,
+                  style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: AppColors.brandEmeraldDark,
@@ -92,17 +204,7 @@ class _SalesStaffDashboardScreenState extends State<SalesStaffDashboardScreen> {
       ),
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _tabIndex,
-        onTap: (i) {
-          if (i == 1) {
-            context.push(AppRoutes.salesStaffShareProduct);
-            return;
-          }
-          if (i == 2) {
-            context.push(AppRoutes.ownerCustomersCod);
-            return;
-          }
-          setState(() => _tabIndex = i);
-        },
+        onTap: (i) => setState(() => _tabIndex = i),
         items: const [
           BottomNavigationBarItem(
             icon: Icon(Icons.home_outlined),
@@ -122,8 +224,10 @@ class _SalesStaffDashboardScreenState extends State<SalesStaffDashboardScreen> {
           ),
         ],
       ),
-      body: _tabIndex == 3
-          ? Center(
+      body: switch (_tabIndex) {
+        1 => _buildStockTab(context, products),
+        2 => _buildOrdersTab(context, orders),
+        3 => Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),
                 child: AppCard(
@@ -157,8 +261,8 @@ class _SalesStaffDashboardScreenState extends State<SalesStaffDashboardScreen> {
                   ),
                 ),
               ),
-            )
-          : ListView(
+            ),
+        _ => ListView(
               padding: const EdgeInsets.all(16),
               children: [
                 Row(
@@ -228,7 +332,7 @@ class _SalesStaffDashboardScreenState extends State<SalesStaffDashboardScreen> {
                             ),
                             const SizedBox(height: 8),
                             Text(
-                              '8',
+                              '${orders.length}',
                               style: AppTheme.tabular(
                                 theme.textTheme.headlineMedium,
                                 fontWeight: FontWeight.w700,
@@ -265,7 +369,7 @@ class _SalesStaffDashboardScreenState extends State<SalesStaffDashboardScreen> {
                             ),
                             const SizedBox(height: 8),
                             Text(
-                              '3',
+                              '$lowStockCount',
                               style: AppTheme.tabular(
                                 theme.textTheme.headlineMedium,
                                 fontWeight: FontWeight.w700,
@@ -309,69 +413,185 @@ class _SalesStaffDashboardScreenState extends State<SalesStaffDashboardScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'ការបញ្ជាទិញថ្មីៗ',
-                      style: theme.textTheme.titleMedium,
-                    ),
+                    Text('ការបញ្ជាទិញថ្មីៗ', style: theme.textTheme.titleMedium),
                     Text('ថ្ងៃនេះ', style: theme.textTheme.labelSmall),
                   ],
                 ),
                 const SizedBox(height: 10),
-                ...[
-                  (
-                    '#INV-2604 · សុភ័ក្រ្ត',
-                    25.50,
-                    'KHQR',
-                    'បានបង់',
-                    AppBadgeVariant.success,
-                    AppRoutes.ownerDigitalReceipt,
-                  ),
-                  (
-                    '#INV-2602 · កញ្ញា',
-                    18.00,
-                    'COD',
-                    'មិនទាន់បង់',
-                    AppBadgeVariant.error,
-                    AppRoutes.salesStaffCustomer,
-                  ),
-                  (
-                    '#INV-2601 · វិបុល',
-                    12.00,
-                    'សាច់ប្រាក់',
-                    'បានបង់',
-                    AppBadgeVariant.success,
-                    AppRoutes.ownerDigitalReceipt,
-                  ),
-                ].map(
-                  (o) => Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: AppCard(
-                      onTap: () => context.push(o.$6),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(o.$1, style: theme.textTheme.titleMedium),
-                                const SizedBox(height: 4),
-                                Text(
-                                  '${CurrencyFormatter.formatUsd(o.$2)} · ${CurrencyFormatter.formatKhrFromUsd(o.$2)} (${o.$3})',
-                                  style: AppTheme.tabular(
-                                    theme.textTheme.bodySmall,
+                if (orders.isEmpty)
+                  AppCard(
+                    child: Text(
+                      'មិនទាន់មានការបញ្ជាទិញទេ។ ចុច "បង្កើតការលក់ថ្មី" ដើម្បីចាប់ផ្តើម។',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  )
+                else
+                  ...orders.map((o) {
+                    final isPaid = o.status == 'paid';
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: AppCard(
+                        onTap: () => context.push(
+                          isPaid
+                              ? AppRoutes.ownerDigitalReceipt
+                              : AppRoutes.salesStaffCustomer,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${o.invoiceNumber} · ${o.customerName}',
+                                    style: theme.textTheme.titleMedium,
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '${CurrencyFormatter.formatUsd(o.totalUsd)} · ${CurrencyFormatter.formatKhrFromUsd(o.totalUsd)} (${o.paymentMethod})',
+                                    style: AppTheme.tabular(
+                                      theme.textTheme.bodySmall,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
+                            AppBadge(
+                              label: isPaid ? 'បានបង់' : 'មិនទាន់បង់',
+                              variant: isPaid
+                                  ? AppBadgeVariant.success
+                                  : AppBadgeVariant.error,
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+              ],
+            ),
+      },
+    );
+  }
+
+  Widget _buildStockTab(BuildContext context, List<ProductModel> products) {
+    final theme = Theme.of(context);
+    if (products.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: AppCard(
+            child: Text(
+              'មិនទាន់មានទំនិញក្នុងស្តុកទេ។',
+              style: theme.textTheme.bodyMedium,
+            ),
+          ),
+        ),
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.all(16),
+      itemCount: products.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 10),
+      itemBuilder: (context, index) {
+        final p = products[index];
+        return AppCard(
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(p.name, style: theme.textTheme.titleMedium),
+                    Text(
+                      '${p.sku} · ${CurrencyFormatter.formatUsd(p.sellPriceUsd)} · ស្តុក: ${p.stockQty}',
+                      style: AppTheme.tabular(theme.textTheme.bodySmall),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.share_outlined),
+                onPressed: () => context.push(AppRoutes.salesStaffShareProduct),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildOrdersTab(BuildContext context, List<OrderModel> orders) {
+    final theme = Theme.of(context);
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: AppButton(
+                label: '+ បង្កើតការលក់ថ្មី',
+                icon: Icons.add_shopping_cart,
+                onPressed: () => context.push(AppRoutes.ownerCreateOrder),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: AppButton(
+                label: 'អតិថិជន & COD',
+                variant: AppButtonVariant.secondary,
+                icon: Icons.group_outlined,
+                onPressed: () => context.push(AppRoutes.ownerCustomersCod),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        if (orders.isEmpty)
+          AppCard(
+            child: Text(
+              'មិនទាន់មានការបញ្ជាទិញទេ។',
+              style: theme.textTheme.bodySmall,
+            ),
+          )
+        else
+          ...orders.map((o) {
+            final isPaid = o.status == 'paid';
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: AppCard(
+                onTap: () => context.push(
+                  isPaid
+                      ? AppRoutes.ownerDigitalReceipt
+                      : AppRoutes.salesStaffCustomer,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${o.invoiceNumber} · ${o.customerName}',
+                            style: theme.textTheme.titleMedium,
                           ),
-                          AppBadge(label: o.$4, variant: o.$5),
+                          Text(
+                            '${CurrencyFormatter.formatUsd(o.totalUsd)} (${o.paymentMethod})',
+                            style: AppTheme.tabular(theme.textTheme.bodySmall),
+                          ),
                         ],
                       ),
                     ),
-                  ),
+                    AppBadge(
+                      label: isPaid ? 'បានបង់' : 'មិនទាន់បង់',
+                      variant:
+                          isPaid ? AppBadgeVariant.success : AppBadgeVariant.error,
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            );
+          }),
+      ],
     );
   }
 }

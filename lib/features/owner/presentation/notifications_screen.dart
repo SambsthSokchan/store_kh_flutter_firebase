@@ -1,6 +1,8 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/services/firebase/session_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
 
@@ -12,6 +14,7 @@ class NotificationsScreen extends StatefulWidget {
 }
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
+  final _session = SessionService();
   bool _allRead = false;
 
   @override
@@ -31,54 +34,73 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Text('ថ្ងៃនេះ', style: theme.textTheme.labelLarge),
-          const SizedBox(height: 10),
-          _NotificationCard(
-            icon: Icons.workspace_premium_outlined,
-            iconColor: AppColors.statusPending,
-            title: 'សាកល្បង Pro នៅសល់ ៣ ថ្ងៃ',
-            badge: const AppBadge(
-              label: 'ម្ចាស់ហាង',
-              variant: AppBadgeVariant.warning,
+      body: !_session.isFirebaseReady
+          ? ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Text('ថ្ងៃនេះ', style: theme.textTheme.labelLarge),
+                const SizedBox(height: 10),
+                _NotificationCard(
+                  icon: Icons.workspace_premium_outlined,
+                  iconColor: AppColors.statusPending,
+                  title: 'សាកល្បង Pro នៅសល់ ៣ ថ្ងៃ',
+                  badge: const AppBadge(
+                    label: 'ម្ចាស់ហាង',
+                    variant: AppBadgeVariant.warning,
+                  ),
+                  body: 'ដំឡើងគម្រោងដើម្បីបន្តប្រើប្រាស់ Telegram Bot Alerts។',
+                  time: '១៥ នាទីមុន',
+                  unread: !_allRead,
+                ),
+              ],
+            )
+          : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: FirebaseFirestore.instance
+                  .collection('announcements')
+                  .orderBy('createdAt', descending: true)
+                  .snapshots(),
+              builder: (context, snapshot) {
+                final docs = snapshot.data?.docs ?? const [];
+                if (docs.isEmpty) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: AppCard(
+                        child: Text(
+                          'មិនទាន់មានការជូនដំណឹងថ្មីទេ។',
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                      ),
+                    ),
+                  );
+                }
+                return ListView.separated(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: docs.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
+                  itemBuilder: (context, index) {
+                    final data = docs[index].data();
+                    final message = (data['message'] as String?) ?? '';
+                    final ts = (data['createdAt'] as Timestamp?)?.toDate();
+                    final timeStr = ts != null
+                        ? '${ts.hour.toString().padLeft(2, '0')}:${ts.minute.toString().padLeft(2, '0')}'
+                        : 'ថ្មីៗនេះ';
+                    return _NotificationCard(
+                      icon: Icons.campaign_outlined,
+                      iconColor: AppColors.brandEmeraldDark,
+                      title: 'សេចក្តីជូនដំណឹងពីប្រព័ន្ធ',
+                      badge: const AppBadge(
+                        label: 'Admin',
+                        variant: AppBadgeVariant.success,
+                      ),
+                      body: message,
+                      time: timeStr,
+                      unread: !_allRead,
+                    );
+                  },
+                );
+              },
             ),
-            body: 'ដំឡើងគម្រោងដើម្បីបន្តប្រើប្រាស់ Telegram Bot Alerts។',
-            time: '១៥ នាទីមុន',
-            unread: !_allRead,
-          ),
-          const SizedBox(height: 10),
-          _NotificationCard(
-            icon: Icons.warning_amber_rounded,
-            iconColor: AppColors.statusUnpaid,
-            title: 'ស្តុកតិច: អង្ករផ្កាម្លិះ ៥គក',
-            body: 'នៅសល់ត្រឹមតែ ២ ថង់ប៉ុណ្ណោះក្នុងឃ្លាំង។',
-            time: '១ ម៉ោងមុន',
-            unread: !_allRead,
-          ),
-          const SizedBox(height: 10),
-          _NotificationCard(
-            icon: Icons.inventory_2_outlined,
-            iconColor: AppColors.warehouseBlue,
-            title: 'ការបញ្ជាទិញ #INV-2603 រង់ចាំខ្ចប់',
-            body: 'បង្កើតដោយបុគ្គលិកលក់ · សម្រាប់អ្នកគ្រប់គ្រងស្តុក។',
-            time: '២ ម៉ោងមុន',
-            unread: false,
-          ),
-          const SizedBox(height: 20),
-          Text('ម្សិលមិញ', style: theme.textTheme.labelLarge),
-          const SizedBox(height: 10),
-          const _NotificationCard(
-            icon: Icons.verified_outlined,
-            iconColor: AppColors.brandEmeraldDark,
-            title: 'បានផ្ទៀងផ្ទាត់ COD #INV-2599',
-            body: 'ទទួលបាន \$24.00 (98,400 ៛) ពីអតិថិជន។',
-            time: 'ម្សិលមិញ ១៧:៤០',
-            unread: false,
-          ),
-        ],
-      ),
     );
   }
 }
@@ -106,9 +128,8 @@ class _NotificationCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return AppCard(
-      backgroundColor: unread
-          ? AppColors.brandEmeraldTint.withValues(alpha: 0.4)
-          : null,
+      backgroundColor:
+          unread ? AppColors.brandEmeraldTint.withValues(alpha: 0.4) : null,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -131,7 +152,7 @@ class _NotificationCard extends StatelessWidget {
                     Expanded(
                       child: Text(title, style: theme.textTheme.titleMedium),
                     ),
-                    ?badge,
+                    if (badge != null) badge!,
                   ],
                 ),
                 const SizedBox(height: 4),

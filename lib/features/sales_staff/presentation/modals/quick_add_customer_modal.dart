@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/services/firebase/firestore_repositories.dart';
+import '../../../../core/services/firebase/session_service.dart';
 import '../../../../core/widgets/widgets.dart';
 
 Future<void> showQuickAddCustomerModal(BuildContext context) {
@@ -83,7 +85,20 @@ class _QuickAddCustomerModalBodyState
             AppButton(
               label: 'រក្សាទុកអតិថិជន',
               icon: Icons.person_add_alt_1_outlined,
-              onPressed: () {
+              onPressed: () async {
+                final session = SessionService();
+                final storeId = await session.getStoreId();
+                if (storeId != null && session.isFirebaseReady) {
+                  final id = 'C-${DateTime.now().millisecondsSinceEpoch}';
+                  await CustomerRepository().upsertCustomer(
+                    storeId: storeId,
+                    customerId: id,
+                    name: _nameController.text.trim(),
+                    phone: _phoneController.text.trim(),
+                    address: _addressController.text.trim(),
+                  );
+                }
+                if (!context.mounted) return;
                 Navigator.of(context).pop();
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('បានបន្ថែមអតិថិជនថ្មី')),

@@ -1,0 +1,25 @@
+{
+    "flutter": {
+        "platforms": {
+            "android": {
+                "default": {
+                    "projectId": "storekh",
+                    "appId": "1:849414525660:android:53e7bc3da0ba012961da19",
+                    "fileOutput": "android/app/google-services.json"
+                }
+            },
+            "dart": {
+                "lib/firebase_options.dart": {
+                    "projectId": "storekh",
+                    "configurations": {
+                        "android": "1:849414525660:android:53e7bc3da0ba012961da19",
+                        "ios": "1:849414525660:ios:7cddbdd8f3af62d461da19",
+                        "macos": "1:849414525660:ios:7cddbdd8f3af62d461da19",
+                        "web": "1:849414525660:web:4916237b470104bc61da19",
+                        "windows": "1:849414525660:web:41257a975616d29961da19"
+                    }
+                }
+            }
+        }
+    }
+}

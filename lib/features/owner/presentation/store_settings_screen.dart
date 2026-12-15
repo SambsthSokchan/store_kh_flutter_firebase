@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/services/firebase/firestore_models.dart';
+import '../../../core/services/firebase/firestore_repositories.dart';
+import '../../../core/services/firebase/session_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
 
@@ -244,7 +247,23 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
           AppButton(
             label: 'រក្សាទុកការកំណត់',
             icon: Icons.save_outlined,
-            onPressed: () => setState(() => _saved = true),
+            onPressed: () async {
+              final session = SessionService();
+              final storeId = await session.getStoreId();
+              if (storeId != null && session.isFirebaseReady) {
+                await StoreRepository().saveStoreSettings(
+                  StoreSettings(
+                    id: storeId,
+                    name: _storeNameController.text.trim(),
+                    phone: _phoneController.text.trim(),
+                    address: _addressController.text.trim(),
+                    businessType: _selectedType,
+                    exchangeRate: double.tryParse(_rateController.text) ?? 4100,
+                  ),
+                );
+              }
+              if (mounted) setState(() => _saved = true);
+            },
           ),
         ],
       ),

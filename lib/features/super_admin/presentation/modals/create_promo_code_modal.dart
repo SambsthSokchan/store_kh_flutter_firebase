@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/services/firebase/firestore_repositories.dart';
+import '../../../../core/services/firebase/session_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/widgets.dart';
 
@@ -39,7 +41,7 @@ class _CreatePromoCodeModalBodyState extends State<_CreatePromoCodeModalBody> {
 
   @override
   Widget build(BuildContext context) {
-    final dark = AppTheme.darkSlate();
+    final dark = AppTheme.emeraldLight();
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
     return Theme(
@@ -166,7 +168,19 @@ class _CreatePromoCodeModalBodyState extends State<_CreatePromoCodeModalBody> {
                   const SizedBox(height: 18),
                   AppButton(
                     label: 'រក្សាទុក និងបើកដំណើរការ',
-                    onPressed: () {
+                    onPressed: () async {
+                      final session = SessionService();
+                      if (session.isFirebaseReady) {
+                        await SuperAdminRepository().createPromo(
+                          code: _codeController.text.trim(),
+                          discountType: _discountType,
+                          value: num.tryParse(_valueController.text) ?? 50,
+                          plan: _plan,
+                          maxUses: int.tryParse(_maxUsesController.text) ?? 100,
+                          expiresAt: DateTime.now().add(const Duration(days: 30)),
+                        );
+                      }
+                      if (!context.mounted) return;
                       Navigator.of(context).pop();
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(

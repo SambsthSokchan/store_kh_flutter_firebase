@@ -136,6 +136,10 @@ class CustomerRepository {
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
   }
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> watchCustomers(String storeId) {
+    return _customers(storeId).snapshots();
+  }
 }
 
 class OperationsRepository {
@@ -188,6 +192,36 @@ class SuperAdminRepository {
     : _db = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseFirestore _db;
+
+  Stream<List<StoreSettings>> watchAllStores() {
+    return _db.collection('stores').snapshots().map(
+          (snap) => snap.docs.map(StoreSettings.fromDoc).toList(),
+        );
+  }
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> watchUpgradeRequests() {
+    return _db.collection('upgrade_requests').snapshots();
+  }
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> watchPromos() {
+    return _db.collection('promos').snapshots();
+  }
+
+  Future<void> updateStorePlanStatus({
+    required String storeId,
+    required String planStatus,
+  }) {
+    return _db.collection('stores').doc(storeId).update({
+      'planStatus': planStatus,
+    });
+  }
+
+  Future<void> sendAnnouncement(String message) {
+    return _db.collection('announcements').add({
+      'message': message.trim(),
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
 
   Future<void> createPromo({
     required String code,

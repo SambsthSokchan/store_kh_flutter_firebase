@@ -46,7 +46,7 @@ class _StoreActionModalBodyState extends State<_StoreActionModalBody> {
 
   @override
   Widget build(BuildContext context) {
-    final dark = AppTheme.darkSlate();
+    final dark = AppTheme.emeraldLight();
     return Theme(
       data: dark,
       child: Builder(
@@ -143,7 +143,7 @@ class _StoreActionModalBodyState extends State<_StoreActionModalBody> {
                         Text(
                           '22 ធ្នូ 2026',
                           style: theme.textTheme.titleMedium?.copyWith(
-                            color: AppColors.darkPrimary,
+                            color: AppColors.brandEmeraldDark,
                           ),
                         ),
                       ],
@@ -166,7 +166,7 @@ class _StoreActionModalBodyState extends State<_StoreActionModalBody> {
                     children: [
                       const Icon(
                         Icons.warning_amber_rounded,
-                        color: AppColors.darkError,
+                        color: AppColors.statusUnpaid,
                       ),
                       const SizedBox(width: 6),
                       Text(

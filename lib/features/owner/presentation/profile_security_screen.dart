@@ -2,6 +2,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/router/app_routes.dart';
+import '../../../core/services/firebase/auth_service.dart';
+import '../../../core/services/firebase/firestore_models.dart';
+import '../../../core/services/firebase/firestore_repositories.dart';
+import '../../../core/services/firebase/session_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
 
@@ -13,7 +17,36 @@ class ProfileSecurityScreen extends StatefulWidget {
 }
 
 class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
+  final _session = SessionService();
+  final _storeRepo = StoreRepository();
+  AppUserProfile? _profile;
   bool _isKhmer = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  Future<void> _loadProfile() async {
+    final p = await _session.getCurrentProfile(refresh: true);
+    if (mounted) setState(() => _profile = p);
+  }
+
+  String _initials(String name) {
+    final t = name.trim();
+    if (t.isEmpty) return 'ចត';
+    return t.length >= 2 ? t.substring(0, 2).toUpperCase() : t;
+  }
+
+  String _roleLabel(UserRole role) {
+    return switch (role) {
+      UserRole.owner => 'ម្ចាស់ហាង',
+      UserRole.stockKeeper => 'អ្នកគ្រប់គ្រងស្តុក',
+      UserRole.salesStaff => 'បុគ្គលិកលក់',
+      UserRole.superAdmin => 'Super Admin',
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -30,45 +63,109 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           AppCard(
-            child: Row(
-              children: [
-                const CircleAvatar(
-                  radius: 28,
-                  backgroundColor: AppColors.brandEmeraldTint,
-                  child: Text(
-                    'ចត',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.brandEmeraldDark,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+            child: _profile == null
+                ? Row(
                     children: [
-                      Row(
-                        children: [
-                          Text('ចាន់ តារា', style: theme.textTheme.titleMedium),
-                          const SizedBox(width: 8),
-                          const AppBadge(
-                            label: 'ម្ចាស់ហាង',
-                            variant: AppBadgeVariant.success,
+                      const CircleAvatar(
+                        radius: 28,
+                        backgroundColor: AppColors.brandEmeraldTint,
+                        child: Text(
+                          'ចត',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.brandEmeraldDark,
                           ),
-                        ],
+                        ),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'ហាងសុខា មីនីម៉ាត · 012 888 101',
-                        style: theme.textTheme.bodySmall,
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Text('ចាន់ តារា', style: theme.textTheme.titleMedium),
+                                const SizedBox(width: 8),
+                                const AppBadge(
+                                  label: 'ម្ចាស់ហាង',
+                                  variant: AppBadgeVariant.success,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'ហាងសុខា មីនីម៉ាត · 012 888 101',
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
                       ),
                     ],
+                  )
+                : StreamBuilder<StoreSettings?>(
+                    stream: _profile!.storeId != null
+                        ? _storeRepo.watchStore(_profile!.storeId!)
+                        : const Stream.empty(),
+                    builder: (context, storeSnap) {
+                      final storeName = storeSnap.data?.name;
+                      final contact = (_profile!.phone.isNotEmpty
+                              ? _profile!.phone
+                              : _profile!.email) ??
+                          '';
+                      final sub = [
+                        if (storeName != null && storeName.isNotEmpty) storeName,
+                        if (contact.isNotEmpty) contact,
+                      ].join(' · ');
+
+                      return Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 28,
+                            backgroundColor: AppColors.brandEmeraldTint,
+                            child: Text(
+                              _initials(_profile!.name),
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.brandEmeraldDark,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        _profile!.name.isNotEmpty
+                                            ? _profile!.name
+                                            : 'គណនីរបស់ខ្ញុំ',
+                                        style: theme.textTheme.titleMedium,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    AppBadge(
+                                      label: _roleLabel(_profile!.role),
+                                      variant: AppBadgeVariant.success,
+                                    ),
+                                  ],
+                                ),
+                                if (sub.isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Text(sub, style: theme.textTheme.bodySmall),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
-                ),
-              ],
-            ),
           ),
           const SizedBox(height: 16),
           AppCard(
@@ -134,7 +231,16 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
             label: 'ចាកចេញពីគណនី',
             variant: AppButtonVariant.danger,
             icon: Icons.logout,
-            onPressed: () => context.go(AppRoutes.welcome),
+            onPressed: () async {
+              SessionService.clearCache();
+              final auth = AuthService();
+              if (auth.isFirebaseReady) {
+                await auth.signOut();
+              }
+              if (context.mounted) {
+                context.go(AppRoutes.welcome);
+              }
+            },
           ),
         ],
       ),
